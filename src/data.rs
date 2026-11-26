@@ -1,5 +1,5 @@
 use crate::calculatorfinance_lib::trade_calculations;
-use libcalculatorfinance::convert_to_orig;
+use libcalculatorfinance::{convert_from_orig, convert_to_orig};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::path::{Path, PathBuf};
 
@@ -572,25 +572,29 @@ impl Store
             [product_id], |row| row.get(0),
         ).map_err(db_error)?;
         let transaction = self.connection.transaction().map_err(db_error)?;
-        let pool_value = match trade.trade_pool
+        let entry_exchange_rate = if trade.is_long { trade.exchange_rate_buy } else { trade.exchange_rate_sell };
+        let (pool_value, pool_value_converted) = match trade.trade_pool
         {
-            Some(value) => value,
-            None => transaction
-                .query_row(
-                    "SELECT pool_value FROM t_pool ORDER BY pool_id DESC LIMIT 1",
+            Some(value) => (value, convert_from_orig(value, entry_exchange_rate)),
+            None => {
+                let converted: f64 = transaction
+                    .query_row(
+                    "SELECT pool_value_converted FROM t_pool ORDER BY pool_id DESC LIMIT 1",
                     [],
                     |row| row.get(0),
                 )
                 .optional()
                 .map_err(db_error)?
-                .ok_or("No pool balance exists")?,
+                .ok_or("No pool balance exists")?;
+                (convert_to_orig(converted, entry_exchange_rate), converted)
+            },
         };
-        if !pool_value.is_finite() || pool_value < 0.0
+        if !pool_value.is_finite() || pool_value < 0.0 || !pool_value_converted.is_finite() || pool_value_converted < 0.0
         {
             return Err("Pool balance must be finite and nonnegative".into());
         }
         transaction
-            .execute("INSERT INTO t_pool(pool_value, pool_value_converted) VALUES (?1, ?2)", [pool_value, convert_to_orig(pool_value, if trade.is_long { trade.exchange_rate_buy } else { trade.exchange_rate_sell })])
+            .execute("INSERT INTO t_pool(pool_value, pool_value_converted) VALUES (?1, ?2)", [pool_value, pool_value_converted])
             .map_err(db_error)?;
         let pool_id = transaction.last_insert_rowid();
         transaction

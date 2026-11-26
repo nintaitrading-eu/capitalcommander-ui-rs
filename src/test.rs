@@ -968,6 +968,48 @@ fn stores_exchange_rates()
 }
 
 #[test]
+fn new_trade_preserves_converted_pool_after_profit_and_exchange_rate_change()
+{
+    let mut store = Store::open(Path::new(":memory:")).unwrap();
+    let closed_trade = NewTrade {
+        product: "FDX".into(),
+        date_buy: Some("2026-09-28".into()),
+        date_sell: Some("2026-09-29".into()),
+        is_long: true,
+        shares_buy: Some(2),
+        shares_sell: Some(2),
+        price_buy: 10.0,
+        price_sell: 12.0,
+        exchange_rate_buy: 1.0,
+        exchange_rate_sell: 1.0,
+        commission_buy: Some(0.0),
+        tax_buy: Some(0.0),
+        commission_sell: Some(0.0),
+        tax_sell: Some(0.0),
+        cost_other: 0.0,
+        risk_initial: 2.0,
+        risk_percent_initial: Some(0.0),
+        risk_percent_actual: None,
+        trade_pool: None,
+        stoploss_initial: Some(9.0),
+    };
+    store.add_trade(closed_trade.clone()).unwrap();
+    assert_eq!(store.load().unwrap().pool_value_converted, Some(75004.0));
+
+    store.add_trade(NewTrade {
+        date_sell: None,
+        price_sell: 0.0,
+        exchange_rate_buy: 2.0,
+        ..closed_trade
+    }).unwrap();
+
+    let journal = store.load().unwrap();
+    assert_eq!(journal.pool_value_converted, Some(75004.0));
+    assert_eq!(journal.trades[1].trade_pool_converted, Some(75004.0));
+    assert_eq!(journal.trades[1].trade_pool, Some(37502.0));
+}
+
+#[test]
 fn date_range_accepts_open_ends_and_rejects_invalid_ranges()
 {
     assert!(super::validate_date_range("", "").is_ok());
