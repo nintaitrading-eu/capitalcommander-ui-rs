@@ -640,6 +640,10 @@ impl Store
         ).map_err(db_error)?;
         let trade_id = transaction.last_insert_rowid();
         transaction.execute("INSERT INTO t_trade_premarket(trade_id) VALUES (?1)", [trade_id]).map_err(db_error)?;
+        if let Some(profit_loss_total) = profit_loss_total
+        {
+            record_pool_profit_loss_total(&transaction, profit_loss_total)?;
+        }
         if let Some(profit_loss_total_converted) = profit_loss_total_converted
         {
             record_pool_profit_loss_total_converted(&transaction, profit_loss_total_converted)?;
